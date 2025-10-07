@@ -1,0 +1,65 @@
+services:
+  web:
+    build: ./project
+    command: >
+       bash -c "/usr/src/app/wait-for-db.sh db && alembic revision --autogenerate && alembic upgrade head && uvicorn main:app --host 0.0.0.0 --port 8000 --reload"
+    volumes:
+      - ./project/:/usr/src/app/
+      - /etc/timezone:/etc/timezone:ro
+      - /etc/localtime:/etc/localtime:ro
+    ports:
+      - 8000:8000
+    tty: true
+    env_file:
+      - ./project/.env.dev
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  db:
+    image: postgres:15.3
+    volumes:
+      - ./postgres_data:/var/lib/postgresql/data/
+      - /etc/localtime:/etc/localtime:ro
+      - ./logs/postgre:/usr/src/app/logs/postgre/
+    ports:
+      - 5432:5432
+    environment:
+      - TZ=Europe/Moscow
+      - PGTZ=Europe/Moscow
+      - POSTGRES_USER=fastapi_user
+      - POSTGRES_PASSWORD=Testik!
+      - POSTGRES_DB=fastapi_base
+    command: postgres -c logging_collector=on -c log_statement=mod -c log_min_duration_statement=-1 -c log_file_mode=0644 -c log_min_messages=LOG -c log_directory=/usr/src/app/logs/postgre/ -c log_filename=%Y-%m-%d.log -c log_rotation_age=10min -c log_line_prefix='%d|%u|%t|'
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-d", "fastapi_base", "-U", "fastapi_user"]
+      interval: 5s
+      retries: 15
+      start_period: 15s
+
+  redis:
+    image: redis:6.2
+
+  celery:
+    build: ./project
+    command: bash -c "celery --app=celery_app.celery_app worker --loglevel=info  -n worker1@%h & celery --app=celery_app.celery_app worker --loglevel=info -B -n worker5@%h"
+    volumes:
+      - ./project:/usr/src/app
+    depends_on:
+      - web
+      - redis
+      - db
+
+  celery-flower:
+    build: ./project
+    command: celery --app=celery_app.celery_app flower
+    volumes:
+      - ./project:/usr/src/app
+    ports:
+      - 5555:5555
+    depends_on:
+      - web
+      - redis
+
