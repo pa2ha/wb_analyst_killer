@@ -1,5 +1,5 @@
 # users_router.py
-from fastapi import APIRouter, Response, HTTPException, Depends, Query, status
+from fastapi import APIRouter, HTTPException, Depends, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from .schemas import (UsersAdd, UsersGet, RealizationReportResponse, ReportRequest,
                       ImportReportsRequest, UserEdit, UsersToken,
@@ -10,21 +10,29 @@ from sqlalchemy import select, func
 from database import async_session_factory
 import bcrypt
 from JWT.router import check_access_token
-from fastapi_pagination import Page, add_pagination
+from fastapi_pagination import Page
 from fastapi_pagination.ext.sqlalchemy import paginate as sqlalchemy_paginate
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload
 from typing import Annotated
 from sqlalchemy.ext.asyncio import AsyncSession
-import requests
-import time
-from datetime import date, datetime
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-import httpx
 import jwt
 from config import settings
-import asyncio
 from Users.tasks import import_reports_task, import_orders_task, import_sales_task
 from Users.encryption import encryption_service
+
+from fastapi_pagination import Page
+from fastapi_pagination.customization import CustomizedPage, UseParamsFields
+from typing import TypeVar
+
+
+T = TypeVar("T")
+
+CustomPage = CustomizedPage[
+    Page[T],
+    UseParamsFields(
+        size=Query(5, ge=1, le=1_000),
+    ),
+]
 
 
 http_bearer = HTTPBearer()
@@ -149,12 +157,10 @@ async def edit_user(user: UserEdit, current_user: dict = Depends(get_current_use
 
 
 
-@router_report.post("/reports/", summary="Получение отчётов", response_model=Page[RealizationReportResponse])
+@router_report.post("/reports/", summary="Получение отчётов", response_model=CustomPage[RealizationReportResponse])
 async def get_reports(
     request: ReportRequest,
-    db: SessionDep,
-    page: int = Query(1, ge=1, description="Номер страницы"),
-    size: int = Query(100, ge=1, le=500, description="Размер страницы")
+    db: SessionDep
 ):
 
     user = await get_user_by_username(request.username)
@@ -187,12 +193,10 @@ async def get_reports(
     return await sqlalchemy_paginate(db, query)
 
 
-@router_orders.post("/orders/", summary="Получение заказов", response_model=Page[WildberriesOrderResponse])
+@router_orders.post("/orders/", summary="Получение заказов", response_model=CustomPage[WildberriesOrderResponse])
 async def get_orders(
     request: WildberriesOrderRequest,
-    db: SessionDep,
-    page: int = Query(1, ge=1, description="Номер страницы"),
-    size: int = Query(100, ge=1, le=500, description="Размер страницы")
+    db: SessionDep
 ):
 
     user = await get_user_by_username(request.username)
@@ -225,12 +229,10 @@ async def get_orders(
     return await sqlalchemy_paginate(db, query)
 
 
-@router_sales.post("/sales/", summary="Получение продаж", response_model=Page[RealizationSalesResponse])
+@router_sales.post("/sales/", summary="Получение продаж", response_model=CustomPage[RealizationSalesResponse])
 async def get_sales(
     request: WildberriesOrderRequest,
-    db: SessionDep,
-    page: int = Query(1, ge=1, description="Номер страницы"),
-    size: int = Query(100, ge=1, le=500, description="Размер страницы")
+    db: SessionDep
 ):
 
     user = await get_user_by_username(request.username)
